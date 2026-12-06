@@ -1,10 +1,10 @@
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta, timezone
 
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 
-from booking.models import Brand, Car, CarModel, Station, StationWeeklySchedule
+from booking.models import Appointment, Brand, Car, CarModel, Station, StationSchedule, StationWeeklySchedule
 
 
 class ClientBookingDurationTests(TestCase):
@@ -52,3 +52,31 @@ class ClientBookingDurationTests(TestCase):
         start = datetime.fromisoformat(first["start"])
         end = datetime.fromisoformat(first["end"])
         self.assertEqual((end - start).total_seconds(), 60 * 60)
+
+    def test_mismatched_or_empty_calendar_date_does_not_book_an_available_slot(self):
+        url = reverse("book_station", args=[self.station.pk])
+        start = self.station.make_local_datetime(self.target, time(9))
+        for booking_date in ((self.target + timedelta(days=1)).isoformat(), ""):
+            with self.subTest(booking_date=booking_date):
+                response = self.client.post(url, {
+                    "car": self.truck.pk,
+                    "start": start.isoformat(),
+                    "booking_date": booking_date,
+                })
+                self.assertRedirects(response, url, fetch_redirect_response=False)
+                self.assertFalse(Appointment.objects.exists())
+
+    def test_calendar_date_is_checked_and_saved_in_the_stations_timezone(self):
+        self.station.timezone = "Europe/Samara"
+        self.station.save(update_fields=["timezone"])
+        StationSchedule.objects.create(
+            station=self.station, date=self.target, work_start=time(0), work_end=time(2)
+        )
+        local_start = self.station.make_local_datetime(self.target, time(0, 30))
+        response = self.client.post(reverse("book_station", args=[self.station.pk]), {
+            "car": self.truck.pk,
+            "start": local_start.astimezone(timezone.utc).isoformat(),
+            "booking_date": self.target.isoformat(),
+        })
+        self.assertRedirects(response, reverse("cabinet_appointments"), fetch_redirect_response=False)
+        self.assertEqual(Appointment.objects.get().local_start.isoformat(), local_start.isoformat())

@@ -53,8 +53,8 @@ jobs:
       - name: Check Django configuration
         run: python manage.py check
 
-      - name: Check PWA network and cache behavior
-        run: node --test scripts/test_pwa_worker.cjs scripts/test_app_badge.cjs
+      - name: Check booking, PWA and notification behavior
+        run: node --test scripts/test_booking_slots.cjs scripts/test_pwa_worker.cjs scripts/test_app_badge.cjs
 
       - name: Check production security configuration
         env:

@@ -12,6 +12,7 @@ from django.db import transaction
 from booking.models import Station, Appointment, Car, AppointmentPhoto, UserProfile
 from booking.forms import PhotosUploadForm
 from booking.notifications import notify_station_staff_booked, notify_client_booked, create_station_staff_notifications
+from booking.timezones import station_localdate
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,9 @@ def book_station(request, pk):
         try:
             with transaction.atomic():
                 station = Station.objects.select_for_update().get(pk=station.pk)
+                booking_date = request.POST.get("booking_date")
+                if booking_date is not None and booking_date != station_localdate(station, start).isoformat():
+                    raise ValidationError("Время записи не соответствует выбранной дате. Выберите время ещё раз.")
                 appointment = Appointment.objects.create(
                     station=station,
                     user=request.user,

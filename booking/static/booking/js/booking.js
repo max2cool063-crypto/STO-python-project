@@ -1,125 +1,106 @@
 (function () {
-  if (
-    typeof loadSlots !== 'function' ||
-    typeof selectedSlot === 'undefined' ||
-    typeof STATION_ID === 'undefined'
-  ) {
-    return;
-  }
+  'use strict';
 
   const dateField = document.getElementById('date');
-  const slotsContainer = document.getElementById('slots');
   const carField = document.getElementById('car-select');
-  const bookingFormElement = document.getElementById('booking-form');
-  const selectedInfo = document.getElementById('selected-slot-info');
-  const slotDisplay = document.getElementById('slot-display');
+  const slotsContainer = document.getElementById('slots');
+  const slotsCount = document.getElementById('slots-count');
+  const form = document.getElementById('booking-form');
   const startField = document.getElementById('start');
   const endField = document.getElementById('end');
-  const slotsCount = document.getElementById('slots-count');
   const submitButton = document.getElementById('submit-btn');
+  const selectedInfo = document.getElementById('selected-slot-info');
+  const slotDisplay = document.getElementById('slot-display');
+  const carStep = document.getElementById('step-car');
+  const confirmStep = document.getElementById('step-confirm');
 
-  if (
-    !dateField || !slotsContainer || !carField || !bookingFormElement ||
-    !selectedInfo || !slotDisplay || !startField || !endField || !slotsCount ||
-    !submitButton
-  ) {
-    return;
-  }
+  let latestRequest = 0;
+  let preferredStart = '';
 
-  const timePart = (value) => value ? value.slice(11, 16) : '';
+  function showSelection(slot) {
+    startField.value = slot ? slot.start : '';
+    endField.value = slot ? slot.end : '';
+    selectedInfo.style.display = slot ? 'flex' : 'none';
+    submitButton.disabled = !(slot && carField.value);
+    carStep.classList.toggle('is-active', Boolean(slot));
+    confirmStep.classList.toggle('is-active', !submitButton.disabled);
 
-  function updateSelectedSlot(slot) {
-    selectedSlot = slot;
-    startField.value = slot.start;
-    endField.value = slot.end;
-    bookingFormElement.style.display = 'block';
-    selectedInfo.style.display = 'flex';
-    slotDisplay.textContent =
-      new Date(slot.start).toLocaleDateString('ru-RU', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-      }) + ', ' + timePart(slot.start) + ' – ' + timePart(slot.end);
-
-    if (typeof setStepState === 'function') setStepState();
-    if (typeof updateSubmit === 'function') updateSubmit();
-  }
-
-  function clearSelectedSlot() {
-    selectedSlot = null;
-    startField.value = '';
-    endField.value = '';
-    selectedInfo.style.display = 'none';
-    bookingFormElement.style.display = 'none';
-    document.getElementById('step-car')?.classList.remove('is-active');
-    document.getElementById('step-confirm')?.classList.remove('is-active');
-    if (typeof updateSubmit === 'function') updateSubmit();
-  }
-
-  loadSlots = function () {
-    if (!dateField.value) return;
-
-    submitButton.disabled = true;
-    slotsContainer.innerHTML = '<span class="booking-loading">Загрузка доступных слотов…</span>';
-    const carParam = carField.value ? '&car=' + encodeURIComponent(carField.value) : '';
-
-    fetch('/api/station/' + STATION_ID + '/slots/?date=' + encodeURIComponent(dateField.value) + carParam)
-      .then((response) => response.json())
-      .then((data) => {
-        const slots = Array.isArray(data.slots) ? data.slots : [];
-        slotsContainer.innerHTML = '';
-        slotsCount.textContent = slots.length ? 'Доступно: ' + slots.length : '';
-
-        if (!slots.length) {
-          slotsContainer.innerHTML = '<span class="booking-empty-slots">На эту дату нет свободных слотов</span>';
-          if (selectedSlot) clearSelectedSlot();
-          return;
-        }
-
-        const refreshedSelected = selectedSlot
-          ? slots.find((slot) => slot.start === selectedSlot.start)
-          : null;
-
-        slots.forEach((slot) => {
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.className = 'slot';
-          button.textContent = timePart(slot.start);
-
-          if (refreshedSelected && refreshedSelected.start === slot.start) {
-            button.classList.add('slot-selected');
-          }
-
-          button.addEventListener('click', () => {
-            document.querySelectorAll('.slot-selected').forEach((element) => {
-              element.classList.remove('slot-selected');
-            });
-            button.classList.add('slot-selected');
-            updateSelectedSlot(slot);
-            bookingFormElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          });
-
-          slotsContainer.appendChild(button);
-        });
-
-        if (selectedSlot) {
-          if (refreshedSelected) {
-            // The same start time can have a different end after the user chooses
-            // a vehicle. For example, a truck changes 08:30–09:00 to 08:30–09:30.
-            updateSelectedSlot(refreshedSelected);
-          } else {
-            // The previously selected start may no longer fit a truck because the
-            // following 30-minute slot is occupied. Require a new valid selection.
-            clearSelectedSlot();
-          }
-        } else if (typeof updateSubmit === 'function') {
-          updateSubmit();
-        }
-      })
-      .catch(() => {
-        slotsContainer.innerHTML = '<span class="booking-empty-slots">Не удалось загрузить слоты. Попробуйте ещё раз.</span>';
-        slotsCount.textContent = '';
-        submitButton.disabled = true;
+    if (slot) {
+      form.style.display = 'block';
+      // The API returns station-local times. Keep that calendar day in every browser timezone.
+      const day = new Date(slot.start.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('ru-RU', {
+        weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC',
       });
-  };
+      slotDisplay.textContent = day + ', ' + slot.start.slice(11, 16) + ' – ' + slot.end.slice(11, 16);
+    }
+  }
+
+  async function loadSlots() {
+    const request = ++latestRequest;
+    const day = dateField.value;
+    showSelection(null);
+    slotsCount.textContent = '';
+    if (!day) {
+      slotsContainer.innerHTML = '<span class="booking-empty-slots">Выберите дату визита.</span>';
+      return;
+    }
+
+    slotsContainer.innerHTML = '<span class="booking-loading">Загрузка доступных слотов…</span>';
+    const params = new URLSearchParams({date: day});
+    if (carField.value) params.set('car', carField.value);
+
+    let slots;
+    try {
+      const response = await fetch('/api/station/' + STATION_ID + '/slots/?' + params);
+      if (!response.ok) throw new Error('Slot request failed');
+      const data = await response.json();
+      if (!Array.isArray(data.slots)) throw new Error('Invalid slot response');
+      slots = data.slots;
+    } catch {
+      if (request === latestRequest) {
+        slotsContainer.innerHTML = '<span class="booking-empty-slots">Не удалось загрузить слоты. Попробуйте ещё раз.</span>';
+      }
+      return;
+    }
+    if (request !== latestRequest) return;
+
+    slotsContainer.innerHTML = '';
+    if (!slots.length) {
+      preferredStart = '';
+      slotsContainer.innerHTML = '<span class="booking-empty-slots">На эту дату нет свободных слотов</span>';
+      return;
+    }
+    slotsCount.textContent = 'Доступно: ' + slots.length;
+    const retainedSlot = slots.find((slot) => slot.start === preferredStart);
+    preferredStart = retainedSlot ? retainedSlot.start : '';
+    if (retainedSlot) showSelection(retainedSlot);
+
+    for (const slot of slots) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'slot';
+      button.textContent = slot.start.slice(11, 16);
+      button.classList.toggle('slot-selected', slot === retainedSlot);
+      button.addEventListener('click', () => {
+        document.querySelectorAll('.slot-selected').forEach((element) => element.classList.remove('slot-selected'));
+        button.classList.add('slot-selected');
+        preferredStart = slot.start;
+        showSelection(slot);
+        form.scrollIntoView({behavior: 'smooth', block: 'start'});
+      });
+      slotsContainer.appendChild(button);
+    }
+  }
+
+  dateField.addEventListener('change', () => {
+    preferredStart = '';
+    form.style.display = 'none';
+    loadSlots();
+  });
+  carField.addEventListener('change', () => {
+    const option = carField.options[carField.selectedIndex];
+    document.getElementById('truck-warning').style.display = option?.dataset.vehicleType === 'TRUCK' ? 'flex' : 'none';
+    loadSlots();
+  });
+  loadSlots();
 })();
