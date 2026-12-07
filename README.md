@@ -4,7 +4,7 @@ Django-приложение для онлайн-записи на техниче
 
 ## Стек
 
-- Django 5.2.17 LTS
+- Django 5.2.20 LTS
 - Python 3.11
 - PostgreSQL 15
 - Gunicorn
