@@ -16,7 +16,8 @@ body:has(.station-discovery-layout) .station-discovery-layout{display:grid;grid-
 body:has(.station-discovery-layout) .station-map-panel{height:300px;min-height:300px;align-self:stretch;margin:0}
 body:has(.station-discovery-layout) .map-container{height:300px;min-height:300px;margin:0}
 body:has(.station-discovery-layout) .station-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;min-width:0;height:auto;align-content:start;grid-auto-rows:300px;margin:0}
-body:has(.station-discovery-layout) .station-card[hidden]{display:none!important}
+body:has(.station-discovery-layout) .station-card[hidden],
+body:has(.station-discovery-layout) .station-show-more[hidden]{display:none!important}
 body:has(.station-discovery-layout) .station-card{display:flex;height:300px;justify-content:flex-start;padding:13px 18px 16px;box-sizing:border-box;margin:0;flex-direction:column}
 body:has(.station-discovery-layout) .station-card .station-card-top{margin-bottom:0;display:flex;align-items:center;justify-content:space-between}
 body:has(.station-discovery-layout) .station-card .station-card-icon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}

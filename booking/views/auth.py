@@ -1,5 +1,6 @@
 import logging
 from datetime import timedelta
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model, logout
@@ -22,7 +23,7 @@ from django.core.cache import cache
 
 from booking.account_access import DEACTIVATED_STAFF_MESSAGE, get_station_account_state
 from booking.security import LOGIN_IP_RATE_LIMIT, LOGIN_RATE_LIMIT, REGISTRATION_RATE_LIMIT
-from booking.input_validation import validate_user_fields
+from booking.input_validation import booking_return_path, validate_user_fields
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -31,12 +32,17 @@ REGISTRATION_RESPONSE_MESSAGE = (
 )
 
 
-def send_password_setup_email(request, user):
+def _booking_return_query(destination):
+    path = booking_return_path(destination)
+    return "?" + urlencode({"next": path}) if path else ""
+
+
+def send_password_setup_email(request, user, *, booking_query=""):
     """Send a one-time password setup/reset link; never put a password in email."""
     uid = urlsafe_base64_encode(force_bytes(user.pk))
     token = default_token_generator.make_token(user)
     setup_url = request.build_absolute_uri(
-        reverse("set_password", kwargs={"uidb64": uid, "token": token})
+        reverse("set_password", kwargs={"uidb64": uid, "token": token}) + booking_query
     )
     return send_mail(
         "Установите или сбросьте пароль для сервиса СТО",
@@ -53,24 +59,25 @@ def send_password_setup_email(request, user):
     )
 
 
-def _finish_registration_request(request, user, *, delete_on_mail_failure=False):
+def _finish_registration_request(request, user, booking_query, *, delete_on_mail_failure=False):
     """Send the setup link while keeping registration responses non-enumerating."""
     try:
-        send_password_setup_email(request, user)
+        send_password_setup_email(request, user, booking_query=booking_query)
     except Exception:
         if delete_on_mail_failure:
             user.delete()
         logger.exception("Failed to send password setup email during registration")
         messages.error(request, "Не удалось отправить письмо. Попробуйте позже.")
-        return redirect("login")
-
-    messages.success(request, REGISTRATION_RESPONSE_MESSAGE)
-    return redirect("login")
+    else:
+        messages.success(request, REGISTRATION_RESPONSE_MESSAGE)
+    return redirect(reverse("login") + booking_query)
 
 
 @require_http_methods(["GET", "POST"])
 def register(request, recovery=False):
-    form_route = "password_reset_request" if recovery else "register"
+    booking_query = _booking_return_query(request.GET.get("next"))
+    form_url = reverse("password_reset_request" if recovery else "register") + booking_query
+    login_url = reverse("login") + booking_query
     if request.method == "POST":
         email = request.POST.get("email", "").strip().lower()
 
@@ -80,22 +87,22 @@ def register(request, recovery=False):
 
         if not email:
             messages.error(request, "Введите email")
-            return redirect(form_route)
+            return redirect(form_url)
 
         try:
             validate_email(email)
             validate_user_fields(email=email)
         except ValidationError:
             messages.error(request, "Некорректный формат email")
-            return redirect(form_route)
+            return redirect(form_url)
 
         user = User.objects.filter(email__iexact=email).order_by("id").first()
         if user:
-            return _finish_registration_request(request, user)
+            return _finish_registration_request(request, user, booking_query)
 
         if recovery:
             messages.success(request, REGISTRATION_RESPONSE_MESSAGE)
-            return redirect("login")
+            return redirect(login_url)
 
         try:
             # Email local-parts allow characters that Django's username regex
@@ -103,7 +110,7 @@ def register(request, recovery=False):
             MaxLengthValidator(User._meta.get_field("username").max_length)(email)
         except ValidationError as exc:
             messages.error(request, "; ".join(exc.messages))
-            return redirect(form_route)
+            return redirect(form_url)
 
         # Client accounts use the normalized email as the Django username. If
         # that username was historically assigned to a different identity (for
@@ -112,14 +119,14 @@ def register(request, recovery=False):
         if User.objects.filter(username=email).exists():
             logger.warning("Registration username collision for normalized email")
             messages.success(request, REGISTRATION_RESPONSE_MESSAGE)
-            return redirect("login")
+            return redirect(login_url)
 
         try:
             with transaction.atomic():
                 user = User.objects.create_user(username=email, email=email)
                 user.set_unusable_password()
                 user.save(update_fields=["password"])
-                return _finish_registration_request(request, user, delete_on_mail_failure=True)
+                return _finish_registration_request(request, user, booking_query, delete_on_mail_failure=True)
         except IntegrityError:
             # Two public registration requests for the same new address can pass
             # the initial lookup concurrently. The unique username is the final
@@ -131,15 +138,17 @@ def register(request, recovery=False):
             if user is None:
                 logger.warning("Registration identity collision could not be reused")
                 messages.success(request, REGISTRATION_RESPONSE_MESSAGE)
-                return redirect("login")
-            return _finish_registration_request(request, user)
+                return redirect(login_url)
+            return _finish_registration_request(request, user, booking_query)
 
-    return render(request, "registration/register.html", {"recovery": recovery})
+    return render(request, "registration/register.html", {"recovery": recovery, "booking_query": booking_query})
 
 
 @require_http_methods(["GET", "POST"])
 def set_password(request, uidb64, token):
     """One-time password setup/reset link."""
+    booking_query = _booking_return_query(request.GET.get("next"))
+    context = {"booking_query": booking_query}
     try:
         uid = force_str(urlsafe_base64_decode(uidb64))
         user = User.objects.get(pk=uid)
@@ -148,7 +157,7 @@ def set_password(request, uidb64, token):
 
     if not user or not default_token_generator.check_token(user, token):
         messages.error(request, "Ссылка недействительна или уже использована")
-        return redirect("login")
+        return redirect(reverse("login") + booking_query)
 
     if request.method == "POST":
         password = request.POST.get("password", "")
@@ -156,27 +165,32 @@ def set_password(request, uidb64, token):
 
         if password != confirmation:
             messages.error(request, "Пароли не совпадают")
-            return render(request, "registration/set_password.html")
+            return render(request, "registration/set_password.html", context)
 
         try:
             validate_password(password, user)
         except ValidationError as exc:
             for error in exc.messages:
                 messages.error(request, error)
-            return render(request, "registration/set_password.html")
+            return render(request, "registration/set_password.html", context)
 
         user.set_password(password)
         user.save(update_fields=["password"])
         messages.success(request, "Пароль установлен. Теперь можно войти в систему.")
-        return redirect("login")
+        return redirect(reverse("login") + booking_query)
 
-    return render(request, "registration/set_password.html")
+    return render(request, "registration/set_password.html", context)
 
 
 class RateLimitedLoginView(LoginView):
     """Django login view with cache-backed per-identity and per-IP limits."""
 
     template_name = "registration/login.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["booking_query"] = _booking_return_query(context[self.redirect_field_name])
+        return context
 
     def post(self, request, *args, **kwargs):
         identity = request.POST.get("username", "")

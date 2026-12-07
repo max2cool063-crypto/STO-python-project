@@ -14,7 +14,7 @@
   <div class="auth-panel"><div class="auth-card-v2"><div class="auth-kicker">{% if recovery %}Доступ к аккаунту{% else %}Новый аккаунт{% endif %}</div><h2 id="register-title">{% if recovery %}Восстановить пароль{% else %}Создайте аккаунт{% endif %}</h2><p class="auth-description">{% if recovery %}Укажите email вашего аккаунта. Если адрес можно использовать, мы отправим ссылку для установки нового пароля.{% else %}Укажите email — на него придёт безопасная ссылка для установки пароля.{% endif %}</p>
     <form method="post">{% csrf_token %}<div class="form-group"><label for="register-email">Email-адрес</label><input id="register-email" type="email" name="email" required placeholder="you@example.com" autocomplete="email" inputmode="email"></div><button type="submit" class="btn btn-primary btn-block btn-lg">{% if recovery %}Отправить ссылку{% else %}Создать аккаунт{% endif %} <span aria-hidden="true">→</span></button></form>
     <div class="auth-note"><span aria-hidden="true">✉</span><span>Проверьте папку «Спам», если письмо со ссылкой установки пароля не появится во входящих.</span></div>
-    <div class="auth-footer">{% if recovery %}Вспомнили пароль?{% else %}Уже есть аккаунт?{% endif %} <a href="{% url 'login' %}">Войти</a></div>
+    <div class="auth-footer">{% if recovery %}Вспомнили пароль?{% else %}Уже есть аккаунт?{% endif %} <a href="{% url 'login' %}{{ booking_query }}">Войти</a></div>
   </div></div>
 </section>
 {% endblock %}

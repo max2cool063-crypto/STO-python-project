@@ -10,10 +10,12 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import FileResponse, Http404, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from booking.forms import CarForm, ProfileForm
+from booking.input_validation import booking_return_path
 from booking.models import (
     Appointment,
     AppointmentLog,
@@ -46,15 +48,17 @@ def cabinet_dashboard(request):
 
 @login_required
 def cabinet_cars(request):
+    booking_url = booking_return_path(request.GET.get("next"))
     cars = Car.objects.filter(owner=request.user, is_active=True).select_related("model__brand")
     brands = Brand.objects.all().order_by("name")
     if request.method == "POST":
+        form_url = reverse("cabinet_cars", query={"next": booking_url} if booking_url else None)
         model_id = request.POST.get("model")
         plate = request.POST.get("plate", "").strip()
         vin = request.POST.get("vin", "").strip()
         if not model_id or not plate:
             messages.error(request, "Выберите модель и укажите госномер")
-            return redirect("cabinet_cars")
+            return redirect(form_url)
 
         car_form = CarForm({"plate_number": plate, "vin": vin, "vehicle_type": request.POST.get("vehicle_type", "")})
         if not car_form.is_valid():
@@ -62,7 +66,7 @@ def cabinet_cars(request):
             for field_errors in car_form.errors.values():
                 errors.extend(str(error) for error in field_errors)
             messages.error(request, "; ".join(errors) or "Проверьте данные автомобиля")
-            return redirect("cabinet_cars")
+            return redirect(form_url)
 
         try:
             Car.objects.create(
@@ -74,10 +78,10 @@ def cabinet_cars(request):
             )
         except Exception:
             messages.error(request, "Не удалось добавить автомобиль")
-            return redirect("cabinet_cars")
+            return redirect(form_url)
         messages.success(request, "Автомобиль добавлен")
-        return redirect("cabinet_cars")
-    return render(request, "booking/cabinet/cars.html", {"cars": cars, "brands": brands})
+        return redirect(booking_url or form_url)
+    return render(request, "booking/cabinet/cars.html", {"cars": cars, "brands": brands, "booking_url": booking_url})
 
 
 @login_required

@@ -32,57 +32,48 @@
         <div class="station-card-footer"><span>Записаться</span><span class="station-card-arrow" aria-hidden="true"><i data-lucide="arrow-right"></i></span></div>
       </a>
       {% empty %}<div class="empty-state" style="grid-column:1/-1"><div class="empty-state-icon"><i data-lucide="map-pin"></i></div><div class="empty-state-title">Станций пока нет</div><div class="empty-state-text">Администратор ещё не добавил активные станции</div></div>{% endfor %}
-      <div id="station-map-empty" class="station-map-empty" hidden><div class="station-map-empty__icon"><i data-lucide="map-pin"></i></div><strong>В этой области станции не найдены</strong><span>Увеличьте область карты или покажите все станции.</span></div>
     </div>
   </div>
-  {% if stations|length > 0 %}<button type="button" class="station-show-more" id="station-show-more" hidden>Показать все станции <i data-lucide="chevron-down" aria-hidden="true"></i></button>{% endif %}
+  {% if stations %}<button type="button" class="station-show-more" id="station-show-more" aria-controls="station-list" aria-expanded="false" hidden>Показать все станции <i data-lucide="chevron-down" aria-hidden="true"></i></button>{% endif %}
 </section>
 <script src="https://api-maps.yandex.ru/2.1/?apikey={{ YANDEX_MAPS_API_KEY }}&lang=ru_RU"></script>
 <script>
-(function(){
-  const mapStatus=document.getElementById('map-location-status');
-  const showMoreButton=document.getElementById('station-show-more');
-  const emptyState=document.getElementById('station-map-empty');
-  const cards=Array.from(document.querySelectorAll('#station-list .station-card'));
-  const cardById=new Map(cards.map(card=>[Number(card.dataset.stationId),card]));
-  const maxVisibleCards=3;
-  let map=null,allStations=[],userCoords=null,showAllVisible=false;
+(function () {
+  const mapStatus = document.getElementById('map-location-status');
+  const showMoreButton = document.getElementById('station-show-more');
+  const cards = Array.from(document.querySelectorAll('#station-list .station-card'));
+  const cardById = new Map(cards.map(card => [Number(card.dataset.stationId), card]));
+  const maxVisibleCards = 3;
+  let map;
+  let allStations = [];
+  let showAll = false;
 
-  function stationIsInBounds(station,bounds){
-    if(!bounds||!Number.isFinite(station.lat)||!Number.isFinite(station.lng))return false;
-    return station.lat>=bounds[0][0]&&station.lat<=bounds[1][0]&&station.lng>=bounds[0][1]&&station.lng<=bounds[1][1];
+  function stationIsInBounds(station, bounds) {
+    if (!bounds) return false;
+    const [[south, west], [north, east]] = bounds;
+    return station.lat >= south && station.lat <= north && station.lng >= west && station.lng <= east;
   }
 
-  function visibleStations(){
-    if(!map)return[];
-    const bounds=map.getBounds();
-    return allStations.filter(station=>stationIsInBounds(station,bounds));
+  function syncCardsWithMap() {
+    const bounds = map.getBounds();
+    const nearby = allStations.filter(station => stationIsInBounds(station, bounds));
+    const preview = new Set(nearby.slice(0, maxVisibleCards).map(station => cardById.get(station.id)));
+    const canFilter = preview.size > 0 && preview.size < cards.length;
+
+    cards.forEach(card => { card.hidden = canFilter && !showAll && !preview.has(card); });
+    showMoreButton.hidden = !canFilter;
+    mapStatus.textContent = nearby.length
+      ? `Станции в видимой области: ${nearby.length}`
+      : 'В этой области станций нет. Показаны все станции.';
   }
 
-  function syncCardsWithMap(){
-    const visible=visibleStations();
-    cards.forEach(card=>{card.hidden=true});
-    const cardsToShow=showAllVisible?visible:visible.slice(0,maxVisibleCards);
-    cardsToShow.forEach(station=>{
-      const card=cardById.get(station.id);
-      if(card)card.hidden=false;
-    });
-    const hasVisible=visible.length>0;
-    emptyState.hidden=hasVisible;
-    if(showMoreButton){
-      showMoreButton.hidden=visible.length<=maxVisibleCards;
-      showMoreButton.innerHTML=showAllVisible?'Скрыть дополнительные <i data-lucide="chevron-up" aria-hidden="true"></i>':'Показать все станции <i data-lucide="chevron-down" aria-hidden="true"></i>';
-      if(window.STOIcons&&typeof window.STOIcons.refresh==='function')window.STOIcons.refresh(showMoreButton);
+  function fitAllStations() {
+    if (allStations.length === 1) {
+      const station = allStations[0];
+      map.setCenter([station.lat, station.lng], 11);
+    } else {
+      map.setBounds(map.geoObjects.getBounds(), {checkZoomRange: true, zoomMargin: 45});
     }
-    if(mapStatus){
-      if(userCoords)mapStatus.textContent=hasVisible?`Станции в видимой области: ${visible.length}`:'В этой области станций нет';
-      else if(hasVisible)mapStatus.textContent=`Станции на карте: ${visible.length}`;
-    }
-  }
-
-  function fitAllStations(){
-    if(!allStations.length)return;
-    map.setBounds(allStations.map(station=>[station.lat,station.lng]),{checkZoomRange:true,zoomMargin:45,duration:300});
   }
 
   function makeBalloonLayout(){
@@ -96,65 +87,68 @@
     );
   }
 
-  function initStationMap(){
-    if(typeof ymaps==='undefined'){
-      if(mapStatus)mapStatus.textContent='Не удалось загрузить карту';
+  async function initStationMap() {
+    const fallback = [53.195878, 50.100202];
+    map = new ymaps.Map('map', {center: fallback, zoom: 10, controls: ['zoomControl', 'geolocationControl']});
+    const balloonLayout = makeBalloonLayout();
+
+    const response = await fetch('{% url "stations_json" %}');
+    if (!response.ok) throw new Error('Station coordinates unavailable');
+    const apiStations = await response.json();
+    allStations = apiStations.filter(station => cardById.has(station.id)
+      && Number.isFinite(station.lat) && Number.isFinite(station.lng));
+
+    if (!allStations.length) {
+      mapStatus.textContent = 'Нет станций с координатами';
       return;
     }
 
-    ymaps.ready(async function(){
-      const fallback=[53.195878,50.100202];
-      map=new ymaps.Map('map',{center:fallback,zoom:10,controls:['zoomControl','geolocationControl']});
-      const balloonLayout=makeBalloonLayout();
-
-      const apiStations=await fetch('{% url "stations_json" %}')
-        .then(response=>response.ok?response.json():[])
-        .catch(()=>[]);
-
-      allStations=apiStations.map(station=>({
-        id:Number(station.id),
-        name:station.name,
-        address:station.address||'',
-        lat:Number(station.lat),
-        lng:Number(station.lng)
-      })).filter(station=>Number.isFinite(station.lat)&&Number.isFinite(station.lng));
-
-      allStations.forEach(station=>{
-        map.geoObjects.add(new ymaps.Placemark(
-          [station.lat,station.lng],
-          {name:station.name,address:station.address||'Адрес не указан',bookingUrl:`/station/${station.id}/book/`},
-          {preset:'islands#blueCircleDotIcon',balloonContentLayout:balloonLayout,balloonPanelMaxMapArea:0,balloonCloseButton:true,hideIconOnBalloonOpen:false}
-        ));
-      });
-
-      map.events.add('boundschange',syncCardsWithMap);
-
-      try{
-        const geo=await ymaps.geolocation.get({provider:'yandex',mapStateAutoApply:false});
-        userCoords=geo.geoObjects.position;
-        map.setCenter(userCoords,11,{duration:300});
-        map.geoObjects.add(new ymaps.Placemark(userCoords,{balloonContentHeader:'Вы здесь'},{preset:'islands#redCircleDotIcon'}));
-        if(mapStatus)mapStatus.textContent='Станции рядом с вами';
-      }catch(error){
-        if(allStations.length){
-          fitAllStations();
-          if(mapStatus)mapStatus.textContent='Показаны станции на карте';
-        }else if(mapStatus){
-          mapStatus.textContent='Станций пока нет';
-        }
-      }
-
-      syncCardsWithMap();
+    allStations.forEach(station => {
+      map.geoObjects.add(new ymaps.Placemark(
+        [station.lat, station.lng],
+        {name: station.name, address: station.address || 'Адрес не указан', bookingUrl: cardById.get(station.id).href},
+        {preset: 'islands#blueCircleDotIcon', balloonContentLayout: balloonLayout, balloonPanelMaxMapArea: 0, balloonCloseButton: true, hideIconOnBalloonOpen: false}
+      ));
     });
+
+    try {
+      const geo = await ymaps.geolocation.get({provider: 'yandex', mapStateAutoApply: false});
+      const userCoords = geo.geoObjects.position;
+      map.setCenter(userCoords, 11, {duration: 300});
+      map.geoObjects.add(new ymaps.Placemark(userCoords, {balloonContentHeader: 'Вы здесь'}, {preset: 'islands#redCircleDotIcon'}));
+    } catch {
+      fitAllStations();
+    }
+
+    syncCardsWithMap();
+    map.events.add('boundschange', syncCardsWithMap);
   }
 
-  showMoreButton?.addEventListener('click',function(){
-    showAllVisible=!showAllVisible;
+  function mapUnavailable() {
+    cards.forEach(card => { card.hidden = false; });
+    showMoreButton.hidden = true;
+    mapStatus.textContent = 'Карта временно недоступна';
+  }
+
+  if (!cards.length) {
+    mapStatus.textContent = 'Станций пока нет';
+    return;
+  }
+  showMoreButton.addEventListener('click', () => {
+    showAll = !showAll;
+    showMoreButton.setAttribute('aria-expanded', String(showAll));
+    showMoreButton.innerHTML = showAll
+      ? 'Показать станции в области карты <i data-lucide="chevron-up" aria-hidden="true"></i>'
+      : 'Показать все станции <i data-lucide="chevron-down" aria-hidden="true"></i>';
+    window.STOIcons?.refresh(showMoreButton);
     syncCardsWithMap();
   });
 
-  if(typeof ymaps!=='undefined')initStationMap();
-  else window.addEventListener('load',initStationMap,{once:true});
+  if (typeof ymaps === 'undefined') {
+    mapUnavailable();
+  } else {
+    ymaps.ready(() => initStationMap().catch(mapUnavailable), mapUnavailable);
+  }
 })();
 </script>
 {% endblock %}

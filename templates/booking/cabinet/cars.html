@@ -17,7 +17,7 @@
 <div class="cabinet-shell">
   <div class="cabinet-page-head">
     <div><h1>Мои автомобили</h1><p>Сохраните автомобили, чтобы записываться на ТО быстрее.</p></div>
-    <a href="/" class="btn btn-secondary">← К станциям</a>
+    {% if booking_url %}<a href="{{ booking_url }}" class="btn btn-secondary">← К записи</a>{% else %}<a href="/" class="btn btn-secondary">← К станциям</a>{% endif %}
   </div>
 
   <section class="cabinet-form-card">
@@ -57,7 +57,7 @@
           <span class="form-hint">17 символов: латинские буквы и цифры, без I, O и Q</span>
         </div>
       </div>
-      <div class="cabinet-form-footer"><button type="submit" class="btn btn-primary">Добавить автомобиль</button></div>
+      <div class="cabinet-form-footer"><button type="submit" class="btn btn-primary">{% if booking_url %}Сохранить и вернуться к записи{% else %}Добавить автомобиль{% endif %}</button></div>
     </form>
   </section>
 
