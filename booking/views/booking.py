@@ -87,6 +87,7 @@ def book_station(request, pk):
 
     return render(request, "booking/book_station.html", {
         "station": station,
+        "truck_minutes": station.visit_minutes("TRUCK"),
         "cars": cars,
         "today": station.local_date(),
         "other_stations": other_stations,

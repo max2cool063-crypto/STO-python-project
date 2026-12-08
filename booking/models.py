@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 import uuid
 
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import models, transaction
 from django.contrib.auth.models import User
 from django.db.models.signals import post_save
@@ -78,12 +79,17 @@ class Station(models.Model):
     phone = models.CharField("Телефон", max_length=50, blank=True, default="")
     email = models.EmailField("Email", blank=True, default="")
 
-    slot_duration = models.PositiveIntegerField("Длительность базового слота (мин)", default=30)
+    slot_duration = models.PositiveIntegerField(
+        "Длительность базового слота (мин)", default=30, validators=[MinValueValidator(1)]
+    )
     is_active = models.BooleanField("Активна для записи", default=True)
 
     class Meta:
         verbose_name = "Станция ТО"
         verbose_name_plural = "Станции ТО"
+        constraints = [
+            models.CheckConstraint(condition=models.Q(slot_duration__gte=1), name="station_slot_duration_gte_1"),
+        ]
 
     def __str__(self):
         return self.name
@@ -121,13 +127,16 @@ class Station(models.Model):
 
         return None, None
 
+    def visit_minutes(self, vehicle_type):
+        return self.slot_duration * 2 if vehicle_type == "TRUCK" else self.slot_duration
+
     def get_available_slots(self, date, vehicle_type=None, exclude_appointment_id=None):
         work_start, work_end = self.get_working_hours(date)
-        if not work_start or not work_end or work_start >= work_end:
+        if not work_start or not work_end or work_start >= work_end or self.slot_duration < 1:
             return []
 
         slot_mins = self.slot_duration
-        required_mins = slot_mins * 2 if vehicle_type == "TRUCK" else slot_mins
+        required_mins = self.visit_minutes(vehicle_type)
 
         start_dt = self.make_local_datetime(date, work_start)
         end_dt = self.make_local_datetime(date, work_end)
@@ -312,8 +321,7 @@ class Appointment(models.Model):
         return station_localtime(self.station, self.end)
 
     def get_required_duration(self):
-        base = timedelta(minutes=self.station.slot_duration)
-        return base * 2 if self.car.vehicle_type == "TRUCK" else base
+        return timedelta(minutes=self.station.visit_minutes(self.car.vehicle_type))
 
     @property
     def duration_minutes(self):

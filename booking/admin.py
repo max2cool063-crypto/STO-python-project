@@ -73,6 +73,11 @@ class StationAdmin(admin.ModelAdmin):
     readonly_fields = ("map_preview", "fill_holidays_link")
     inlines = (StationWeeklyScheduleInline, StationScheduleInline)
 
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        if db_field.name == "slot_duration":
+            kwargs["min_value"] = 1
+        return super().formfield_for_dbfield(db_field, request, **kwargs)
+
     def get_urls(self):
         urls = super().get_urls()
         custom = [

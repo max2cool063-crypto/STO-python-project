@@ -42,7 +42,7 @@ def station_day_calendar(request, station_id, staff=None):
     )
 
     slots = []
-    if work_start and work_end and work_start < work_end:
+    if work_start and work_end and work_start < work_end and station.slot_duration > 0:
         start = station.make_local_datetime(selected_date, work_start)
         finish = station.make_local_datetime(selected_date, work_end)
         step = timedelta(minutes=station.slot_duration)

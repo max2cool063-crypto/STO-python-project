@@ -27,4 +27,5 @@ class VehicleTypeMigrationTests(TransactionTestCase):
             self.assertEqual([Car.objects.get(pk=pk).vehicle_type for pk in ids], ["CAR", "TRUCK", "TRUCK"])
             self.assertNotIn("vehicle_type", [f.name for f in apps.get_model("booking", "CarModel")._meta.fields])
         finally:
-            MigrationExecutor(connection).migrate(new)
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())
