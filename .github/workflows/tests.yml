@@ -92,7 +92,10 @@ jobs:
         run: docker compose config --quiet
 
       - name: Validate backup and restore scripts
-        run: bash -n scripts/backup.sh scripts/restore.sh scripts/ci_backup_restore_smoke.sh
+        run: |
+          for script in scripts/backup.sh scripts/verify_backup.sh scripts/restore.sh scripts/ci_backup_restore_smoke.sh; do
+            bash -n "$script"
+          done
 
       - name: Build production image
         run: docker build --tag sto-ci:${{ github.sha }} .

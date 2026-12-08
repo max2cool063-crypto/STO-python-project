@@ -39,15 +39,23 @@ def mutate():
     photo = AppointmentPhoto.objects.get(appointment__user__username=USERNAME)
     with open(photo.image.path, "wb") as output:
         output.write(b"mutated")
-    Appointment.objects.filter(user__username=USERNAME).delete()
-    User.objects.get(username=USERNAME).delete()
+    Appointment.objects.filter(user__username=USERNAME).update(name="Current appointment")
+    User.objects.filter(username=USERNAME).update(first_name="Current client")
+
+
+def verify_current():
+    user = User.objects.get(username=USERNAME, first_name="Current client")
+    appointment = Appointment.objects.get(user=user, name="Current appointment")
+    assert not EmailOutbox.objects.filter(subject="Restore queue sentinel").exists()
+    with appointment.photos.get().image.open("rb") as photo:
+        assert photo.read() == b"mutated", "Rejected backup changed the current photo"
 
 
 def verify():
     queued = EmailOutbox.objects.get(subject="Restore queue sentinel")
     assert queued.body == "original queued body" and queued.status == "pending"
-    user = User.objects.get(username=USERNAME)
-    appointment = Appointment.objects.get(user=user)
+    user = User.objects.get(username=USERNAME, first_name="")
+    appointment = Appointment.objects.get(user=user, name="Restore client")
     assert appointment.status == "BOOKED"
     assert appointment.car.plate_number == "А123АА77"
     assert appointment.car.vehicle_type == "CAR"
