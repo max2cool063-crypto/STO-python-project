@@ -18,6 +18,10 @@ class Element extends EventTarget {
   };
 
   set innerHTML(value) { this.children = []; }
+  get childElementCount() { return this.children.length; }
+  replaceChildren(...children) { this.children = children; }
+  add(child) { this.appendChild(child); }
+  focus() {}
   appendChild(child) { this.children.push(child); }
   scrollIntoView() {}
   click() {
@@ -36,12 +40,19 @@ function openBookingPage() {
   );
   const car = fields['car-select'];
   car.value = '1';
-  car.options = ['CAR', 'TRUCK'].map(vehicleType => ({dataset: {vehicleType}}));
+  car.options = ['CAR', 'TRUCK'].map((vehicleType, index) => ({
+    value: String(index + 1), textContent: 'Машина ' + (index + 1),
+    dataset: {vehicleType, plate: 'А123ВС77'},
+  }));
   car.selectedIndex = 0;
+  fields['car-mode'].value = 'existing';
   fields.date.value = firstDay;
   const requests = [];
   const context = vm.createContext({
     window: {}, URLSearchParams, AbortController,
+    Option: class {
+      constructor(text, value) { this.textContent = text; this.value = String(value); }
+    },
     document: {
       getElementById: id => fields[id],
       querySelectorAll: () => [],
@@ -50,9 +61,14 @@ function openBookingPage() {
     fetch(url) {
       return new Promise((resolve, reject) => {
         requests.push({
+          path: new URL(url, 'https://example.test').pathname,
           query: new URL(url, 'https://example.test').searchParams,
           async reply(slots) {
             resolve({ok: true, json: async () => ({slots})});
+            await flush();
+          },
+          async replyModels(models) {
+            resolve({ok: true, json: async () => models});
             await flush();
           },
           async fail() {
@@ -131,4 +147,50 @@ test('clearing the date invalidates a pending request', async () => {
   assert.equal(fields.slots.children.length, 0);
   assert.equal(fields.start.value, '');
   assert.equal(fields['submit-btn'].disabled, true);
+});
+
+test('new car mode keeps all plate matches optional and uses the draft type for slots', async () => {
+  const {fields, requests, car} = openBookingPage();
+  await requests[0].reply([slot(firstDay)]);
+  fields.slots.children[0].click();
+  fields['car-mode'].change('new');
+  assert.equal(fields['submit-btn'].disabled, true);
+  assert.equal(car.disabled, true);
+  assert.equal(fields['new-car-fields'].disabled, false);
+  const plate = fields['new-plate'];
+  plate.value = 'а123вс77';
+  plate.dispatchEvent(new Event('input'));
+  const candidates = fields['garage-match-list'].children;
+  assert.deepEqual(candidates.map(btn => btn.textContent), ['Машина 1', 'Машина 2']);
+  assert.equal(fields['car-mode'].value, 'new');
+
+  fields['new-type'].change('TRUCK');
+  assert.equal(requests[1].query.get('car_mode'), 'new');
+  assert.equal(requests[1].query.get('vehicle_type'), 'TRUCK');
+  assert.equal(requests[1].query.has('car'), false);
+  await requests[1].reply([slot(firstDay, '11:00')]);
+  assert.equal(fields.end.value, slot(firstDay, '11:00').end);
+  assert.equal(fields['submit-btn'].disabled, false);
+
+  candidates[1].click();
+  assert.equal(fields['car-mode'].value, 'existing');
+  assert.equal(fields['new-car-fields'].disabled, true);
+  assert.equal(car.disabled, false);
+  assert.equal(requests[2].query.get('car'), '2');
+  assert.equal(requests[2].query.has('vehicle_type'), false);
+});
+
+test('a stale model list cannot overwrite the selected brand and a failed request can be retried', async () => {
+  const {fields, requests} = openBookingPage();
+  fields['car-mode'].change('new');
+  fields['new-brand'].change('1');
+  fields['new-brand'].change('2');
+  assert.equal(requests[2].path, '/api/models/2/');
+  await requests[2].fail();
+  assert.equal(fields['retry-models'].hidden, false);
+  fields['retry-models'].click();
+  await requests[3].replyModels([{id: 17, name: 'Vesta'}]);
+  await requests[1].replyModels([{id: 9, name: 'Corolla'}]);
+  assert.deepEqual(fields['new-model'].children.map(option => option.textContent), ['Выберите модель', 'Vesta']);
+  assert.equal(fields['retry-models'].hidden, true);
 });

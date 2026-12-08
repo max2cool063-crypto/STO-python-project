@@ -68,10 +68,8 @@ def station_slots_api(request, station_id):
                 is_active=True,
             )
         vehicle_type = car.vehicle_type
-    elif requested_vehicle_type in {"CAR", "TRUCK"} and staff:
-        # During station-side creation of a brand-new car there is no car_id yet.
-        # The vehicle type is still needed so the preview and available slots use
-        # the same duration rule as Appointment.save().
+    elif requested_vehicle_type in {"CAR", "TRUCK"} and (staff or request.GET.get("car_mode") == "new"):
+        # A new car has no ID yet. Preview slots using the type on the form.
         vehicle_type = requested_vehicle_type
 
     exclude_appointment_id = None

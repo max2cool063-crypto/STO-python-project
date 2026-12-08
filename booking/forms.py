@@ -4,7 +4,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 from PIL import Image, UnidentifiedImageError
 
-from .models import Appointment, UserProfile, Car, StationWeeklySchedule, StationSchedule
+from .models import Appointment, Brand, UserProfile, Car, StationWeeklySchedule, StationSchedule
 
 TIME_CHOICES = [("", "—")] + [
     (f"{h:02d}:{m:02d}:00", f"{h:02d}:{m:02d}")
@@ -172,6 +172,22 @@ class CarForm(forms.ModelForm):
                 "VIN должен содержать ровно 17 символов: латинские буквы и цифры, без I, O и Q"
             )
         return vin or None
+
+
+class BookingCarForm(CarForm):
+    """Новый автомобиль, добавляемый при записи на станцию."""
+    brand = forms.ModelChoiceField(queryset=Brand.objects.all(), label="Марка")
+
+    class Meta(CarForm.Meta):
+        fields = [*CarForm.Meta.fields, "brand", "model"]
+
+    def clean(self):
+        cleaned = super().clean()
+        brand = cleaned.get("brand")
+        model = cleaned.get("model")
+        if brand and model and model.brand_id != brand.pk:
+            self.add_error("model", "Выберите модель указанной марки")
+        return cleaned
 
 
 class StationCarForm(CarForm):
