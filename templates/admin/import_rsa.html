@@ -55,7 +55,7 @@
   </div>
   <div style="margin-top:10px;font-size:13px;color:#666">
     <span id="stats-created" style="color:#4ec94e;font-weight:bold">✅ 0</span> создано &nbsp;&nbsp;
-    <span id="stats-skipped" style="color:#888;font-weight:bold">⏭ 0</span> пропущено &nbsp;&nbsp;
+    <span id="stats-updated" style="color:#888;font-weight:bold">⏭ 0</span> обновлено &nbsp;&nbsp;
     <span id="stats-errors" style="color:#f48771;font-weight:bold">⚠️ 0</span> ошибок
   </div>
 </div>
@@ -80,7 +80,7 @@
 
 <script>
 let importController = null;
-let statsCreated = 0, statsSkipped = 0, statsErrors = 0;
+let statsCreated = 0, statsUpdated = 0, statsErrors = 0;
 
 function getCsrfToken() {
   const name = 'csrftoken=';
@@ -109,7 +109,7 @@ async function startImport() {
   document.getElementById('done-block').style.display = 'none';
   setImportUiBusy(true);
 
-  statsCreated = 0; statsSkipped = 0; statsErrors = 0;
+  statsCreated = 0; statsUpdated = 0; statsErrors = 0;
   updateStats();
 
   importController = new AbortController();
@@ -149,15 +149,12 @@ async function startImport() {
       const events = buffer.split('\n\n');
       buffer = events.pop();
       for (const event of events) {
-        processEvent(event);
-        if (event.includes('"type": "done"') || event.includes('"type":"done"')) {
-          doneReceived = true;
-        }
+        if (processEvent(event) === 'done') doneReceived = true;
       }
     }
 
     buffer += decoder.decode();
-    if (buffer.trim()) processEvent(buffer);
+    if (buffer.trim() && processEvent(buffer) === 'done') doneReceived = true;
 
     if (!doneReceived) {
       throw new Error('Импорт завершился без сообщения о завершении');
@@ -180,7 +177,7 @@ function processEvent(event) {
   const data = JSON.parse(line.substring(5).trim());
 
   if (data.type === 'progress') {
-    const pct = Math.round((data.page / data.total_pages) * 100);
+    const pct = Math.floor(((data.page - 1) / data.total_pages) * 100);
     document.getElementById('progress-bar').style.width = pct + '%';
     document.getElementById('progress-percent').textContent = pct + '%';
     document.getElementById('progress-label').textContent = `Страница ${data.page} из ${data.total_pages}...`;
@@ -188,19 +185,32 @@ function processEvent(event) {
 
   if (data.type === 'log') {
     appendLog(data.message);
-    if (data.message.startsWith('✅')) statsCreated++;
-    else if (data.message.startsWith('⏭')) statsSkipped++;
-    else if (data.message.startsWith('⚠️') || data.message.startsWith('❌')) statsErrors++;
+    const message = data.message.trimStart();
+    if (message.startsWith('✅')) statsCreated++;
+    else if (message.startsWith('⏭')) statsUpdated++;
+    else if (message.startsWith('⚠️') || message.startsWith('❌')) statsErrors++;
     updateStats();
   }
 
   if (data.type === 'done') {
-    document.getElementById('progress-bar').style.width = '100%';
-    document.getElementById('progress-percent').textContent = '100%';
-    document.getElementById('progress-label').textContent = '✅ Импорт завершён!';
+    statsCreated = data.created;
+    statsUpdated = data.updated;
+    statsErrors = data.errors;
+    updateStats();
+    if (data.status !== 'stopped') {
+      document.getElementById('progress-bar').style.width = '100%';
+      document.getElementById('progress-percent').textContent = '100%';
+    }
+    const labels = {
+      stopped: '❌ Импорт остановлен',
+      partial: '⚠️ Импорт завершён с ошибками',
+      complete: '✅ Импорт завершён',
+    };
+    document.getElementById('progress-label').textContent = labels[data.status];
     document.getElementById('done-block').style.display = 'block';
     appendLog('\n🏁 ' + data.message);
   }
+  return data.type;
 }
 
 function appendLog(message) {
@@ -223,7 +233,7 @@ function appendLog(message) {
 
 function updateStats() {
   document.getElementById('stats-created').textContent = `✅ ${statsCreated}`;
-  document.getElementById('stats-skipped').textContent = `⏭ ${statsSkipped}`;
+  document.getElementById('stats-updated').textContent = `⏭ ${statsUpdated}`;
   document.getElementById('stats-errors').textContent = `⚠️ ${statsErrors}`;
 }
 
@@ -237,7 +247,7 @@ function resetForm() {
   document.getElementById('progress-bar').style.width = '0%';
   document.getElementById('progress-percent').textContent = '0%';
   document.getElementById('progress-label').textContent = 'Подготовка...';
-  statsCreated = 0; statsSkipped = 0; statsErrors = 0;
+  statsCreated = 0; statsUpdated = 0; statsErrors = 0;
   updateStats();
 }
 </script>

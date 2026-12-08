@@ -48,7 +48,7 @@ class RsaImportTimezoneTests(TestCase):
             self._response(self.SEARCH_HTML),
             self._response(self.DETAIL_HTML),
         ]
-        with patch("requests.get", side_effect=responses), patch(
+        with patch("requests.Session.get", side_effect=responses), patch(
             "booking.admin.time_mod.sleep"
         ):
             response = self.station_admin.import_rsa_stream(request)

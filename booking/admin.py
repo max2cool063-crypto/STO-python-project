@@ -20,6 +20,7 @@ from .models import (
     StationStaff, UserProfile,
 )
 from .forms import CarForm, WeeklyScheduleInlineForm, ScheduleInlineForm
+from .rsa_registry import REGISTRY_URL, rsa_registry_session
 
 admin.site.site_header = "СТО — Панель управления"
 admin.site.site_title = "СТО"
@@ -102,18 +103,18 @@ class StationAdmin(admin.ModelAdmin):
         address = request.GET.get("address", "").strip()
         max_pages = min(int(request.GET.get("pages", 3)), 128)
 
-        BASE = "https://oto-register.autoins.ru"
         HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 
-        def event_stream():
-            created = skipped = errors = 0
+        def import_pages(session):
+            created = updated = errors = 0
+            stop_reason = ""
 
             for page in range(1, max_pages + 1):
                 yield f"data: {json.dumps({'type': 'progress', 'page': page, 'total_pages': max_pages})}\n\n"
 
                 try:
-                    r = req.get(
-                        f"{BASE}/search/pto/{page}",
+                    r = session.get(
+                        f"{REGISTRY_URL}/search/pto/{page}",
                         params={"otoId": "", "shortName": "", "address": address, "areasOfAccreditation": ""},
                         headers=HEADERS, timeout=(5, 10)
                     )
@@ -152,7 +153,7 @@ class StationAdmin(admin.ModelAdmin):
                                 errors += 1
                                 continue
 
-                            dr = req.get(f"{BASE}/modals/pto/{request_id}", headers=HEADERS, timeout=(5, 8))
+                            dr = session.get(f"{REGISTRY_URL}/modals/pto/{request_id}", headers=HEADERS, timeout=(5, 8))
                             dr.raise_for_status()
                             ds = BeautifulSoup(dr.text, "html.parser")
 
@@ -219,20 +220,44 @@ class StationAdmin(admin.ModelAdmin):
                             if was_created:
                                 created += 1
                             else:
-                                skipped += 1
+                                updated += 1
 
                             yield f"data: {json.dumps({'type': 'log', 'message': msg})}\n\n"
                             time_mod.sleep(0.3)
 
+                        except req.exceptions.SSLError:
+                            # The same registry serves both the list and the detail pages.
+                            raise
                         except Exception as e:
                             errors += 1
                             yield f"data: {json.dumps({'type': 'log', 'message': f'  ❌ № {rid}: Ошибка: {str(e)}'})}\n\n"
 
+                except req.exceptions.SSLError:
+                    stop_reason = (
+                        f"Страница {page}: не удалось установить защищённое соединение с реестром РСА. "
+                        "Проверьте цепочку сертификатов реестра и доверенные сертификаты приложения."
+                    )
                 except Exception as e:
-                    yield f"data: {json.dumps({'type': 'log', 'message': f'❌ Ошибка страницы {page}: {str(e)}'})}\n\n"
+                    stop_reason = f"Ошибка страницы {page}: {e}"
+
+                if stop_reason:
+                    errors += 1
+                    yield f"data: {json.dumps({'type': 'log', 'message': f'❌ {stop_reason}'})}\n\n"
                     break
 
-            yield f"data: {json.dumps({'type': 'done', 'message': f'Готово! Создано: {created}, Обновлено: {skipped}, Ошибок: {errors}'})}\n\n"
+            summary = {
+                "type": "done",
+                "status": "stopped" if stop_reason else "partial" if errors else "complete",
+                "created": created,
+                "updated": updated,
+                "errors": errors,
+                "message": f"Создано: {created}, обновлено: {updated}, ошибок: {errors}.",
+            }
+            yield f"data: {json.dumps(summary)}\n\n"
+
+        def event_stream():
+            with rsa_registry_session() as session:
+                yield from import_pages(session)
 
         response = StreamingHttpResponse(event_stream(), content_type="text/event-stream")
         response["Cache-Control"] = "no-cache"
