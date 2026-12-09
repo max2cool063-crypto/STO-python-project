@@ -1,11 +1,13 @@
 import hashlib
 import json
 import ssl
+from io import BytesIO
 from unittest.mock import patch
 
 import requests
 from django.contrib import admin
 from django.test import RequestFactory, SimpleTestCase, TestCase
+from urllib3 import HTTPResponse
 
 from booking.admin import StationAdmin
 from booking.models import Station
@@ -13,20 +15,74 @@ from booking.rsa_registry import REGISTRY_URL, rsa_registry_session
 
 
 class RsaRegistryTLSTests(SimpleTestCase):
-    def test_registry_supplies_its_missing_issuer_and_requires_a_trusted_root(self):
-        with rsa_registry_session() as session:
-            request = requests.Request("GET", REGISTRY_URL + "/search/pto/1").prepare()
-            adapter = session.get_adapter(request.url)
-            self.assertIsNot(adapter, session.get_adapter("https://example.org/"))
-            _, options = adapter.build_connection_pool_key_attributes(request, verify=True)
-            context = options["ssl_context"]
-            self.assertTrue(context.check_hostname)
-            self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
-            self.assertFalse(context.verify_flags & ssl.VERIFY_X509_PARTIAL_CHAIN)
-            self.assertIn(
-                "b59410f367b986e98e53a9789a6580553a74be515211d9f6ecb6e8a11e83aeaa",
-                [hashlib.sha256(cert).hexdigest() for cert in context.get_ca_certs(binary_form=True)],
-            )
+    url = REGISTRY_URL + "/search/pto/1"
+
+    def setUp(self):
+        # Exercise the real exception wrapping in Requests and urllib3 without network access.
+        self.send = self.enterContext(patch("urllib3.connectionpool.HTTPSConnectionPool._make_request", autospec=True))
+        self.session = self.enterContext(rsa_registry_session())
+        self.session.trust_env = False
+
+    @staticmethod
+    def certificate_error(code):
+        error = ssl.SSLCertVerificationError(1, "certificate verify failed")
+        error.verify_code = code
+        return error
+
+    @staticmethod
+    def success():
+        return HTTPResponse(status=200, body=BytesIO(b"ok"), preload_content=False)
+
+    def test_valid_chain_uses_one_standard_request_without_reading_the_file(self):
+        self.send.return_value = self.success()
+        with patch("booking.rsa_registry._ISSUER_CERTIFICATE", "missing-file.pem"):
+            self.assertEqual(self.session.get(self.url).status_code, 200)
+        self.send.assert_called_once()
+        self.assertEqual(self.send.call_args.args[0].cert_reqs, "CERT_REQUIRED")
+
+    def test_missing_issuer_retries_once_and_reuses_the_pool_only_for_this_import(self):
+        self.send.side_effect = [self.certificate_error(20), self.success(), self.success(), self.success()]
+        self.session.get(self.url, params={"address": "Самара"})
+        self.session.get(REGISTRY_URL + "/modals/pto/1")
+        with rsa_registry_session() as next_import:
+            next_import.trust_env = False
+            next_import.get(self.url)
+
+        first, retry, detail, fresh = self.send.call_args_list
+        self.assertEqual(first.args[2:], retry.args[2:])
+        self.assertIsNone(first.args[0].conn_kw.get("ssl_context"))
+        self.assertIsNone(fresh.args[0].conn_kw.get("ssl_context"))
+        self.assertIs(retry.args[0], detail.args[0])
+        self.assertEqual(retry.args[0].ca_certs, first.args[0].ca_certs)
+        context = retry.args[0].conn_kw["ssl_context"]
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertFalse(context.verify_flags & ssl.VERIFY_X509_PARTIAL_CHAIN)
+        self.assertIn(
+            "b59410f367b986e98e53a9789a6580553a74be515211d9f6ecb6e8a11e83aeaa",
+            [hashlib.sha256(cert).hexdigest() for cert in context.get_ca_certs(binary_form=True)],
+        )
+
+    def test_expired_self_signed_and_wrong_host_certificates_are_never_retried(self):
+        for code in (10, 18, 62):
+            with self.subTest(code=code):
+                self.send.reset_mock()
+                self.send.side_effect = self.certificate_error(code)
+                with self.assertRaises(requests.exceptions.SSLError):
+                    self.session.get(self.url)
+                self.send.assert_called_once()
+
+    def test_missing_issuer_on_other_hosts_does_not_use_the_registry_certificate(self):
+        self.send.side_effect = self.certificate_error(20)
+        with self.assertRaises(requests.exceptions.SSLError):
+            self.session.get("https://example.org/")
+        self.send.assert_called_once()
+
+    def test_retry_failure_propagates_without_a_third_attempt(self):
+        self.send.side_effect = [self.certificate_error(20), self.certificate_error(20)]
+        with self.assertRaises(requests.exceptions.SSLError):
+            self.session.get(self.url)
+        self.assertEqual(self.send.call_count, 2)
 
 
 class RsaImportStatusTests(TestCase):
