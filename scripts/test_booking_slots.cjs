@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const template = fs.readFileSync('templates/booking/book_station.html', 'utf8');
+const plateScript = fs.readFileSync('booking/static/booking/js/client-plate.js', 'utf8');
 const bookingScript = fs.readFileSync('booking/static/booking/js/booking.js', 'utf8');
 const firstDay = '2026-12-14';
 const nextDay = '2026-12-15';
@@ -19,6 +20,14 @@ class Element extends EventTarget {
 
   set innerHTML(value) { this.children = []; }
   get childElementCount() { return this.children.length; }
+  setSelectionRange(start, end) {
+    this.selectionStart = start;
+    this.selectionEnd = end;
+  }
+  setRangeText(text, start, end) {
+    this.value = this.value.slice(0, start) + text + this.value.slice(end);
+    this.setSelectionRange(start + text.length, start + text.length);
+  }
   replaceChildren(...children) { this.children = children; }
   add(child) { this.appendChild(child); }
   focus() {}
@@ -49,7 +58,7 @@ function openBookingPage() {
   fields.date.value = firstDay;
   const requests = [];
   const context = vm.createContext({
-    window: {}, URLSearchParams, AbortController,
+    window: {}, URLSearchParams, AbortController, Event,
     Option: class {
       constructor(text, value) { this.textContent = text; this.value = String(value); }
     },
@@ -82,6 +91,7 @@ function openBookingPage() {
   // Exercise the initial load and the page's change handlers in browser order.
   for (const [, attributes, body] of template.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
     if (!attributes.includes('src=')) vm.runInContext(body.replaceAll('{{ station.id }}', '4'), context);
+    else if (attributes.includes('booking/js/client-plate.js')) vm.runInContext(plateScript, context);
     else if (attributes.includes('booking/js/booking.js')) vm.runInContext(bookingScript, context);
   }
   assert.equal(requests.length, 1, 'opening the page requests the initial day once');
@@ -147,6 +157,41 @@ test('clearing the date invalidates a pending request', async () => {
   assert.equal(fields.slots.children.length, 0);
   assert.equal(fields.start.value, '');
   assert.equal(fields['submit-btn'].disabled, true);
+});
+
+test('typing or pasting a formatted plate preserves the full region and updates matches', () => {
+  const {fields, car} = openBookingPage();
+  car.options[0].dataset.plate = 'С845ТУ13';
+  car.options[1].dataset.plate = 'С845ТУ136';
+  fields['car-mode'].change('new');
+  const plate = fields['new-plate'];
+  const matches = () => fields['garage-match-list'].children.map(btn => btn.textContent);
+  for (const char of ' c845тy 13') {
+    plate.value += char;
+    plate.setSelectionRange(plate.value.length, plate.value.length);
+    plate.dispatchEvent(new Event('input'));
+  }
+  assert.equal(plate.value, 'С845ТУ13');
+  assert.deepEqual(matches(), ['Машина 1']);
+  plate.value += '6';
+  plate.dispatchEvent(new Event('input'));
+  assert.equal(plate.value, 'С845ТУ136');
+  assert.deepEqual(matches(), ['Машина 2']);
+
+  function paste(text, start, end) {
+    plate.setSelectionRange(start, end);
+    const event = new Event('paste', {cancelable: true});
+    event.clipboardData = {getData: () => text};
+    plate.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true);
+  }
+  paste(' 13', 6, 9);
+  assert.equal(plate.value, 'С845ТУ13');
+  assert.deepEqual(matches(), ['Машина 1']);
+  paste(' C845TY-136', 0, 8);
+  assert.equal(plate.value, 'С845ТУ136');
+  assert.deepEqual(matches(), ['Машина 2']);
+  assert.equal(fields['car-mode'].value, 'new');
 });
 
 test('new car mode keeps all plate matches optional and uses the draft type for slots', async () => {

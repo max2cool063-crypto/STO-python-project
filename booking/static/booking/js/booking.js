@@ -174,6 +174,7 @@
   carField.addEventListener('change', loadSlots);
   typeField.addEventListener('change', loadSlots);
   mode.addEventListener('change', changeMode);
+  bindPlateInput(plate);
   plate.addEventListener('input', showMatches);
   brand.addEventListener('change', loadModels);
   retryModels.addEventListener('click', loadModels);

@@ -55,6 +55,13 @@ class InlineCarBookingTests(TestCase):
         self.assertEqual(car.vin, self.data["vin"])
         self.assertEqual(visit.vin, self.data["vin"])
 
+    def test_booking_saves_all_three_region_digits_in_the_garage(self):
+        response = self.client.post(self.booking_url, {**self.data, "plate_number": "С845ТУ136"})
+        self.assertRedirects(response, reverse("cabinet_appointments"), fetch_redirect_response=False)
+        car = Car.objects.get(owner=self.user)
+        self.assertEqual(car.plate_number, "С845ТУ136")
+        self.assertEqual(Appointment.objects.get().car, car)
+
     def test_explicit_new_car_keeps_separate_records_even_if_all_details_match(self):
         car_fields = {
             "model": self.model, "vehicle_type": "TRUCK", "plate_number": self.data["plate_number"],
