@@ -5,7 +5,7 @@ from django.shortcuts import get_object_or_404
 from booking.input_validation import safe_parse_date as parse_date
 from django.views.decorators.http import require_GET
 
-from booking.models import Appointment, Brand, CarModel, Station, Car, StationStaff
+from booking.models import Appointment, Brand, CarModel, Station, Car, StationStaff, client_display_name
 from booking.station_access import get_staff_record
 
 
@@ -136,7 +136,7 @@ def car_by_plate_api(request):
     matches = []
     for car in cars:
         profile = getattr(car.owner, "profile", None)
-        owner_name = f"{car.owner.last_name} {car.owner.first_name}".strip() or car.owner.username
+        owner_name = client_display_name(car.owner, profile)
         matches.append({
             "id": car.id,
             "plate": car.plate_number,

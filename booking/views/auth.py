@@ -24,6 +24,9 @@ from django.core.cache import cache
 from booking.account_access import DEACTIVATED_STAFF_MESSAGE, get_station_account_state
 from booking.security import LOGIN_IP_RATE_LIMIT, LOGIN_RATE_LIMIT, REGISTRATION_RATE_LIMIT
 from booking.input_validation import booking_return_path, validate_user_fields
+from booking.phone_auth import ClientLoginForm, mobile_number
+from booking.sms_transport import sms_enabled
+from booking.views.sms import begin_public
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -85,8 +88,10 @@ def register(request, recovery=False):
             return REGISTRATION_RATE_LIMIT.retry_response()
         REGISTRATION_RATE_LIMIT.hit(request)
 
+        if email and "@" not in email and sms_enabled():
+            return begin_public(request, email, recovery)
         if not email:
-            messages.error(request, "Введите email")
+            messages.error(request, "Введите почту или мобильный телефон" if sms_enabled() else "Введите email")
             return redirect(form_url)
 
         try:
@@ -141,7 +146,9 @@ def register(request, recovery=False):
                 return redirect(login_url)
             return _finish_registration_request(request, user, booking_query)
 
-    return render(request, "registration/register.html", {"recovery": recovery, "booking_query": booking_query})
+    return render(request, "registration/register.html", {
+        "recovery": recovery, "booking_query": booking_query, "sms_enabled": sms_enabled(),
+    })
 
 
 @require_http_methods(["GET", "POST"])
@@ -186,14 +193,20 @@ class RateLimitedLoginView(LoginView):
     """Django login view with cache-backed per-identity and per-IP limits."""
 
     template_name = "registration/login.html"
+    authentication_form = ClientLoginForm
+
+    def _identity(self):
+        raw = self.request.POST.get("username", "")
+        return mobile_number(raw) or raw
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["booking_query"] = _booking_return_query(context[self.redirect_field_name])
+        context["sms_enabled"] = sms_enabled()
         return context
 
     def post(self, request, *args, **kwargs):
-        identity = request.POST.get("username", "")
+        identity = self._identity()
         if not LOGIN_IP_RATE_LIMIT.allowed(request):
             return LOGIN_IP_RATE_LIMIT.retry_response()
         if not LOGIN_RATE_LIMIT.allowed(request, identity):
@@ -201,7 +214,7 @@ class RateLimitedLoginView(LoginView):
         return super().post(request, *args, **kwargs)
 
     def form_invalid(self, form):
-        identity = self.request.POST.get("username", "")
+        identity = self._identity()
         LOGIN_RATE_LIMIT.hit(self.request, identity)
         LOGIN_IP_RATE_LIMIT.hit(self.request)
         return super().form_invalid(form)
@@ -216,7 +229,7 @@ class RateLimitedLoginView(LoginView):
         # A successful login clears only the identity-specific failure bucket.
         # Aggregate IP failures are retained so an attacker cannot reset a broad
         # credential-stuffing budget by successfully logging into one account.
-        cache.delete(LOGIN_RATE_LIMIT._key(self.request, self.request.POST.get("username", "")))
+        cache.delete(LOGIN_RATE_LIMIT._key(self.request, self._identity()))
         return super().form_valid(form)
 
 

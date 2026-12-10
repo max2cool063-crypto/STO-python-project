@@ -22,6 +22,7 @@ from booking.models import (
     Station,
     StationStaff,
     UserProfile,
+    client_display_name,
 )
 from booking.notifications import notify_client_booked, notify_station_staff_booked
 from booking.station_access import require_station_access
@@ -114,7 +115,7 @@ def _save_client_identity(user, name, phone):
 def _canonical_client_identity(user):
     """Return canonical display name/phone without allowing station-side overwrite."""
     profile = UserProfile.objects.filter(user=user).first()
-    name = f"{user.last_name} {user.first_name}".strip() or user.username
+    name = client_display_name(user, profile)
     return name, profile.phone if profile else ""
 
 
@@ -231,10 +232,7 @@ def station_appointment_create(request, station_id, staff=None):
                         )
                     client_user = car.owner
                     profile = getattr(client_user, "profile", None)
-                    client_name = (
-                        f"{client_user.last_name} {client_user.first_name}".strip()
-                        or client_user.username
-                    )
+                    client_name = client_display_name(client_user, profile)
                     client_phone = profile.phone if profile else ""
 
                 locked_station = Station.objects.select_for_update().get(pk=station.pk)

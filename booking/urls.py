@@ -11,6 +11,7 @@ from booking.views.api import (
     brands_with_models_api,
 )
 from booking.views.auth import RateLimitedLoginView
+from booking.views.sms import link_phone, set_sms_password, verify_code
 from booking.views.station_account import station_change_password
 from booking.views.station_appointment_create import station_appointment_create
 from booking.views.station_appointment_detail import station_appointment_detail
@@ -39,6 +40,9 @@ urlpatterns = [
     path("cabinet/appointments/<int:pk>/photos.zip/", views.appointment_photos_zip, name="appointment_photos_zip"),
     path("media/appointments/<path:path>", views.protected_media, name="protected_media"),
     path("accounts/register/", views.register, name="register"),
+    path("accounts/sms/verify/", verify_code, name="sms_verify"),
+    path("accounts/sms/password/", set_sms_password, name="sms_set_password"),
+    path("cabinet/phone/verify/", link_phone, name="sms_link_phone"),
     path("accounts/password-reset/", views.register, {"recovery": True}, name="password_reset_request"),
     path("accounts/post-login/", views.post_login_redirect, name="post_login_redirect"),
     path("accounts/set-password/<uidb64>/<token>/", views.set_password, name="set_password"),

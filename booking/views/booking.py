@@ -11,7 +11,7 @@ from django.utils.timezone import is_aware
 
 from booking.forms import BookingCarForm, PhotosUploadForm
 from booking.input_validation import safe_parse_date, safe_parse_datetime
-from booking.models import Appointment, AppointmentPhoto, Brand, Car, CarModel, Station, UserProfile
+from booking.models import Appointment, AppointmentPhoto, Brand, Car, CarModel, Station, UserProfile, client_display_name
 from booking.notifications import create_station_staff_notifications, notify_client_booked, notify_station_staff_booked
 from booking.timezones import station_localdate
 
@@ -115,7 +115,7 @@ def book_station(request, pk):
                 car=car,
                 start=start,
                 end=start,
-                name=f"{request.user.last_name or ''} {request.user.first_name or ''}".strip() or request.user.username,
+                name=client_display_name(request.user, profile),
                 phone=profile.phone,
                 vin=car.vin,
             )

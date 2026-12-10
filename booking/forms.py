@@ -50,15 +50,13 @@ def normalize_ru_phone(value):
     if not raw:
         return ""
 
-    digits = re.sub(r"\D", "", raw)
-    if digits.startswith("8"):
-        digits = "7" + digits[1:]
-    elif len(digits) == 10:
+    if not re.fullmatch(r"\+?[0-9()\s-]+", raw):
+        raise ValidationError("Укажите российский номер телефона")
+    digits = re.sub(r"[^0-9]", "", raw)
+    if len(digits) == 10 and not raw.startswith("+"):
         digits = "7" + digits
-    elif digits.startswith("7"):
-        pass
-    else:
-        raise ValidationError("Телефон должен быть российским номером в формате +7 XXX XXX-XX-XX")
+    elif len(digits) == 11 and digits.startswith("8") and not raw.startswith("+"):
+        digits = "7" + digits[1:]
 
     if len(digits) != 11 or not digits.startswith("7"):
         raise ValidationError("Телефон должен содержать 10 цифр после кода +7")

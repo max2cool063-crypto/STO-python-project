@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Подтверждение телефона — СТО Онлайн-запись{% endblock %}
+{% block content %}
+<section class="auth-page" aria-labelledby="sms-title">
+  <div class="auth-visual">
+    <div class="auth-visual-content">
+      <div class="auth-brand"><img src="{% static 'booking/img/logo.png' %}" alt="СТО"><div><strong>Технический Осмотр</strong><span>онлайн запись</span></div></div>
+      <h1>{% if recovery %}Восстановление доступа{% elif linking %}Телефон для входа{% else %}Регистрация{% endif %}</h1>
+    </div>
+  </div>
+  <div class="auth-panel">
+    <div class="auth-card-v2">
+      {% if start_again %}
+      <h2 id="sms-title">Попробуйте позже</h2>
+      <p role="alert">{{ sms_error }}</p>
+      {% else %}
+      <h2 id="sms-title">Введите код из СМС</h2>
+      <p class="auth-description">{% if recovery %}Если номер <strong>{{ masked_phone }}</strong> привязан к аккаунту, на него придёт код.{% else %}Код придёт на номер <strong>{{ masked_phone }}</strong>.{% endif %} Он действует 5 минут.</p>
+      <form method="post" action="{% url 'sms_verify' %}">
+        {% csrf_token %}
+        <div class="form-group">
+          <label for="sms-code">Код из 6 цифр</label>
+          <input id="sms-code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code"
+                 required pattern="[0-9]{6}" minlength="6" maxlength="6"{% if sms_error %} aria-describedby="sms-error"{% endif %}>
+          {% if sms_error %}<p id="sms-error" class="form-error" role="alert">{{ sms_error }}</p>{% endif %}
+        </div>
+        <button type="submit" class="btn btn-primary btn-block btn-lg">Подтвердить код</button>
+        <button type="submit" class="btn btn-secondary btn-block btn-lg" name="resend" value="1" formnovalidate>Запросить код повторно</button>
+      </form>
+      <p class="form-hint">Новый код можно запросить через минуту после отправки.</p>
+      {% endif %}
+      <div class="auth-footer"><a href="{{ change_url }}">Указать другой номер</a></div>
+    </div>
+  </div>
+</section>
+{% endblock %}

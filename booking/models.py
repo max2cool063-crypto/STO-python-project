@@ -220,6 +220,10 @@ class StationSchedule(models.Model):
 class UserProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
     phone = models.CharField("Телефон", max_length=30, blank=True)
+    verified_phone = models.CharField(
+        "Подтверждённый телефон для входа", max_length=12, unique=True,
+        null=True, blank=True, editable=False,
+    )
 
     class Meta:
         verbose_name = "Профиль пользователя"
@@ -233,6 +237,13 @@ class UserProfile(models.Model):
 def create_user_profile(sender, instance, created, **kwargs):
     if created:
         UserProfile.objects.get_or_create(user=instance)
+
+
+def client_display_name(user, profile):
+    name = f"{user.last_name} {user.first_name}".strip()
+    if name:
+        return name
+    return "Клиент" if profile and profile.verified_phone and not user.email else user.username
 
 
 class Brand(models.Model):
