@@ -38,7 +38,7 @@
             {{ form.phone }}
             {% if form.phone.errors %}
               <p style="color:var(--danger); font-size:12px; margin-top:4px">{{ form.phone.errors.0 }}</p>
-            {% elif profile.verified_phone and sms_enabled and sms_link_allowed %}
+            {% elif profile.verified_phone and call_enabled and call_link_allowed %}
               <span class="form-hint">Изменить телефон для входа можно отдельно в разделе «Вход по телефону».</span>
             {% else %}
               <span class="form-hint">+7 900 000-00-00</span>
@@ -75,7 +75,7 @@
       </div>
       <div class="cabinet-security-note"><strong>Ваши данные защищены.</strong><br>Доступ к автомобилям и записям ограничен вашей учётной записью.</div>
     </aside>
-    {% if sms_enabled and sms_link_allowed %}
+    {% if call_enabled and call_link_allowed %}
     <section class="cabinet-section" aria-labelledby="phone-login-title">
       <div class="cabinet-section__head">
         <div>
@@ -83,11 +83,11 @@
           {% if profile.verified_phone %}
             <p>Номер для входа и восстановления пароля <strong>{{ profile.verified_phone }}</strong>.</p>
           {% else %}
-            <p>Привяжите мобильный номер, чтобы входить в этот кабинет и восстанавливать пароль по СМС.</p>
+            <p>Подтвердите мобильный номер бесплатным звонком, чтобы входить в кабинет по телефону и восстанавливать пароль.</p>
           {% endif %}
         </div>
       </div>
-      <form method="post" action="{% url 'sms_link_phone' %}">
+      <form method="post" action="{% url 'call_link_phone' %}">
         {% csrf_token %}
         <div class="cabinet-profile">
           <div class="form-group">
@@ -101,7 +101,7 @@
           </div>
         </div>
         <div class="cabinet-actions">
-          <button type="submit" class="btn btn-primary">Получить код по СМС</button>
+          <button type="submit" class="btn btn-primary">Подтвердить звонком</button>
         </div>
       </form>
     </section>
@@ -109,7 +109,7 @@
   </div>
 </div>
 
-{% if sms_enabled and sms_link_allowed %}<script src="{% static 'booking/js/auth-contact.js' %}"></script>{% endif %}
+{% if call_enabled and call_link_allowed %}<script src="{% static 'booking/js/auth-contact.js' %}"></script>{% endif %}
 <script>
 const profileForm = document.getElementById("profile-form");
 const phoneInput = document.getElementById("id_phone");

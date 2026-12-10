@@ -205,6 +205,5 @@ SECURE_PROXY_SSL_HEADER = (
     else None
 )
 
-SMS_BACKEND = os.getenv("SMS_BACKEND", "disabled").strip().lower()
+CALLCHECK_ENABLED = os.getenv("CALLCHECK_ENABLED", "False").strip().lower() == "true"
 SMS_RU_API_ID = os.getenv("SMS_RU_API_ID", "").strip()
-SMS_RU_SENDER = os.getenv("SMS_RU_SENDER", "").strip()

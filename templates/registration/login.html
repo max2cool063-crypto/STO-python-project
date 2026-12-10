@@ -17,9 +17,9 @@
       {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
       {% for field in form %}
         <div class="form-group">
-          <label for="{{ field.id_for_label }}">{% if sms_enabled and field.name == "username" %}Телефон, почта или логин{% else %}{{ field.label }}{% endif %}</label>
+          <label for="{{ field.id_for_label }}">{% if call_enabled and field.name == "username" %}Телефон, почта или логин{% else %}{{ field.label }}{% endif %}</label>
           {{ field }}
-          {% if sms_enabled and field.name == "username" %}<output class="form-hint" id="login-phone-preview" for="{{ field.id_for_label }}" aria-live="polite"></output>{% endif %}
+          {% if call_enabled and field.name == "username" %}<output class="form-hint" id="login-phone-preview" for="{{ field.id_for_label }}" aria-live="polite"></output>{% endif %}
           {% if field.errors %}<p class="form-error" role="alert">{{ field.errors.0 }}</p>{% endif %}
         </div>
       {% endfor %}
@@ -30,5 +30,5 @@
     <div class="auth-footer">Нет аккаунта? <a href="{% url 'register' %}{{ booking_query }}">Зарегистрироваться</a></div>
   </div></div>
 </section>
-{% if sms_enabled %}<script src="{% static 'booking/js/auth-contact.js' %}"></script>{% endif %}
+{% if call_enabled %}<script src="{% static 'booking/js/auth-contact.js' %}"></script>{% endif %}
 {% endblock %}

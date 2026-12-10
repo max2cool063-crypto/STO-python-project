@@ -25,8 +25,8 @@ from booking.account_access import DEACTIVATED_STAFF_MESSAGE, get_station_accoun
 from booking.security import LOGIN_IP_RATE_LIMIT, LOGIN_RATE_LIMIT, REGISTRATION_RATE_LIMIT
 from booking.input_validation import booking_return_path, validate_user_fields
 from booking.phone_auth import ClientLoginForm, mobile_number
-from booking.sms_transport import sms_enabled
-from booking.views.sms import begin_public
+from booking.callcheck import call_enabled
+from booking.views.call_auth import begin_public
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -88,10 +88,10 @@ def register(request, recovery=False):
             return REGISTRATION_RATE_LIMIT.retry_response()
         REGISTRATION_RATE_LIMIT.hit(request)
 
-        if email and "@" not in email and sms_enabled():
+        if email and "@" not in email and call_enabled():
             return begin_public(request, email, recovery)
         if not email:
-            messages.error(request, "Введите почту или мобильный телефон" if sms_enabled() else "Введите email")
+            messages.error(request, "Введите почту или мобильный телефон" if call_enabled() else "Введите email")
             return redirect(form_url)
 
         try:
@@ -147,7 +147,7 @@ def register(request, recovery=False):
             return _finish_registration_request(request, user, booking_query)
 
     return render(request, "registration/register.html", {
-        "recovery": recovery, "booking_query": booking_query, "sms_enabled": sms_enabled(),
+        "recovery": recovery, "booking_query": booking_query, "call_enabled": call_enabled(),
     })
 
 
@@ -202,7 +202,7 @@ class RateLimitedLoginView(LoginView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["booking_query"] = _booking_return_query(context[self.redirect_field_name])
-        context["sms_enabled"] = sms_enabled()
+        context["call_enabled"] = call_enabled()
         return context
 
     def post(self, request, *args, **kwargs):

@@ -15,7 +15,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from booking.forms import CarForm, ProfileForm
-from booking.sms_transport import sms_enabled
+from booking.callcheck import call_enabled
 from booking.input_validation import booking_return_path
 from booking.models import (
     Appointment,
@@ -45,8 +45,8 @@ def cabinet_dashboard(request):
     else:
         form = ProfileForm(user=request.user, profile=profile)
     return render(request, "booking/cabinet/dashboard.html", {
-        "profile": profile, "form": form, "sms_enabled": sms_enabled(),
-        "sms_link_allowed": not (request.user.is_staff or request.user.is_superuser or request.has_station_account),
+        "profile": profile, "form": form, "call_enabled": call_enabled(),
+        "call_link_allowed": not (request.user.is_staff or request.user.is_superuser or request.has_station_account),
     })
 
 

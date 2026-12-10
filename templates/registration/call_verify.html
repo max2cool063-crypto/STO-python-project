@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Подтверждение телефона — СТО Онлайн-запись{% endblock %}
+{% block content %}
+<section class="auth-page" aria-labelledby="call-title">
+  <div class="auth-visual">
+    <div class="auth-visual-content">
+      <div class="auth-brand"><img src="{% static 'booking/img/logo.png' %}" alt="СТО"><div><strong>Технический Осмотр</strong><span>онлайн запись</span></div></div>
+      <h1>{% if recovery %}Восстановление доступа{% elif linking %}Телефон для входа{% else %}Регистрация{% endif %}</h1>
+    </div>
+  </div>
+  <div class="auth-panel">
+    <div class="auth-card-v2">
+      {% if start_again %}
+        <h2 id="call-title">Повторите проверку позже</h2>
+        <p role="alert">{{ call_error }}</p>
+      {% else %}
+        <h2 id="call-title">Подтвердите телефон звонком</h2>
+        {% if can_check %}
+          <div id="call-destinations">
+            <p class="auth-description">В течение 5 минут позвоните с номера <strong>{{ masked_phone }}</strong>.
+              При двух SIM-картах выберите ту, на которую оформляете вход. Звонок бесплатный и завершится автоматически.</p>
+            <p class="form-group"><a class="btn btn-primary btn-block btn-lg" href="tel:{{ call_phone }}">Позвонить на {{ call_phone }}</a></p>
+            {% if call_phone2 %}
+              <p class="form-group">Если дозвониться не получилось, используйте запасной номер <a href="tel:{{ call_phone2 }}">{{ call_phone2 }}</a>.</p>
+            {% endif %}
+          </div>
+        {% endif %}
+        <form id="call-verification" method="post" action="{% url 'call_verify' %}">
+          {% csrf_token %}
+          <input type="hidden" name="flow_id" value="{{ flow_id }}">
+          <p id="call-status" class="form-group" role="status">{{ call_error|default:"После звонка вернитесь на эту страницу." }}</p>
+          {% if can_check %}
+            <button id="check-call" name="action" value="check" type="submit" class="btn btn-secondary btn-block btn-lg">Я позвонил — проверить</button>
+          {% endif %}
+          <button id="restart-call" name="action" value="restart" type="submit" class="btn btn-secondary btn-block">Запросить номер заново</button>
+        </form>
+      {% endif %}
+      <div class="auth-footer"><a href="{{ change_url }}">Указать другой номер</a></div>
+    </div>
+  </div>
+</section>
+{% if can_check and not start_again %}<script src="{% static 'booking/js/call-verify.js' %}"></script>{% endif %}
+{% endblock %}

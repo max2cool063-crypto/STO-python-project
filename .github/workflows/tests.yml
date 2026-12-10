@@ -54,7 +54,7 @@ jobs:
         run: python manage.py check
 
       - name: Check booking, PWA and notification behavior
-        run: node --test scripts/test_station_discovery.cjs scripts/test_booking_slots.cjs scripts/test_pwa_worker.cjs scripts/test_app_badge.cjs
+        run: node --test scripts/test_station_discovery.cjs scripts/test_booking_slots.cjs scripts/test_pwa_worker.cjs scripts/test_app_badge.cjs scripts/test_call_verify.cjs
 
       - name: Check production security configuration
         env:
