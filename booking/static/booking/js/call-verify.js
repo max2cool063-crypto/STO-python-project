@@ -44,7 +44,7 @@
       } else if (result.status === 'expired' || result.status === 'invalid') {
         stopped = true;
         document.getElementById('call-destinations').hidden = true;
-        checkButton.remove();
+        document.getElementById('check-call-action').remove();
         message.textContent = 'Эта проверка завершена. Запросите номер заново.';
       } else if (result.status === 'pending') {
         message.textContent = 'Ожидаем звонок. После звонка страница проверит результат автоматически.';

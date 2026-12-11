@@ -12,11 +12,13 @@ function page() {
   // Browsers expose the buttons named "action" as form.action.
   form.action = [new EventTarget(), new EventTarget()];
   form.getAttribute = name => name === 'action' ? path : null;
-  const checkButton = {remove() { this.removed = true; }};
+  const checkButton = {};
+  const checkAction = {remove() { this.removed = true; }};
   const restartButton = {}, message = {}, numbers = {};
   const document = new EventTarget();
   document.getElementById = id => ({
-    'call-verification': form, 'check-call': checkButton, 'restart-call': restartButton,
+    'call-verification': form, 'check-call': checkButton, 'check-call-action': checkAction,
+    'restart-call': restartButton,
     'call-status': message, 'call-destinations': numbers,
   })[id];
   const location = new URL(path, 'https://booking.example');
@@ -41,7 +43,7 @@ function page() {
     clearTimeout(id) { timers.delete(id); },
   });
   return {
-    timers, requests, redirects, window, document, checkButton, restartButton, message, numbers,
+    timers, requests, redirects, window, document, checkButton, checkAction, restartButton, message, numbers,
     tick() {
       assert.equal(timers.size, 1);
       const [id, callback] = timers.entries().next().value;
@@ -97,7 +99,7 @@ test('an expired check hides the old numbers and keeps the native restart form u
   p.tick();
   p.requests[0].reply({status: 'expired'});
   await flush();
-  assert.equal(p.checkButton.removed, true);
+  assert.equal(p.checkAction.removed, true);
   assert.equal(p.numbers.hidden, true);
   assert.equal(p.timers.size, 0);
   assert.equal(p.restartButton.disabled, false);

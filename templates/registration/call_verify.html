@@ -31,9 +31,15 @@
           <input type="hidden" name="flow_id" value="{{ flow_id }}">
           <p id="call-status" class="form-group" role="status">{{ call_error|default:"После звонка вернитесь на эту страницу." }}</p>
           {% if can_check %}
-            <button id="check-call" name="action" value="check" type="submit" class="btn btn-secondary btn-block btn-lg">Я позвонил — проверить</button>
+            <div id="check-call-action" class="form-group">
+              <button id="check-call" name="action" value="check" type="submit" class="btn btn-secondary btn-block btn-lg" aria-describedby="check-call-hint">Я позвонил — проверить</button>
+              <p id="check-call-hint" class="form-hint">Нажмите после звонка, если страница всё ещё ждёт подтверждения.</p>
+            </div>
           {% endif %}
-          <button id="restart-call" name="action" value="restart" type="submit" class="btn btn-secondary btn-block">Запросить номер заново</button>
+          <div>
+            <button id="restart-call" name="action" value="restart" type="submit" class="btn btn-secondary btn-block" aria-describedby="restart-call-hint">Запросить номер заново</button>
+            <p id="restart-call-hint" class="form-hint">Если время проверки истекло, запросите номер и позвоните ещё раз.</p>
+          </div>
         </form>
       {% endif %}
       <div class="auth-footer"><a href="{{ change_url }}">Указать другой номер</a></div>
